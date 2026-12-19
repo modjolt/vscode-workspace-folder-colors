@@ -16,9 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, platform: linux, arch: x64, out: VSCode-linux-x64 }
-          - { os: macos-15-intel, platform: darwin, arch: x64, out: VSCode-darwin-x64 }
-          - { os: windows-2025, platform: win32, arch: x64, out: VSCode-win32-x64 }
+          - { os: ubuntu-24.04, platform: linux, arch: x64, out: VSCode-linux-x64, app: app }
+          - { os: macos-15-intel, platform: darwin, arch: x64, out: VSCode-darwin-x64, app: app }
+          # On Windows a short folder: under this repository's long name, native builds hit the 260-character path limit
+          - { os: windows-2025, platform: win32, arch: x64, out: VSCode-win32-x64, app: 'D:/a/w/app' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     permissions:
@@ -34,19 +35,22 @@ jobs:
         with: { path: mod, persist-credentials: false }
       - name: Get VS Code's source, 1.151.0, by commit
         run: |
-          git init -q app
-          git -C app fetch -q --depth 1 https://github.com/microsoft/vscode.git "$VSCODE_SHA"
-          git -C app checkout -q FETCH_HEAD
-          test "$(git -C app rev-parse HEAD)" = "$VSCODE_SHA"
+          mkdir -p "$(dirname "$APP")"
+          git init -q "$APP"
+          git -C "$APP" fetch -q --depth 1 https://github.com/microsoft/vscode.git "$VSCODE_SHA"
+          git -C "$APP" checkout -q FETCH_HEAD
+          test "$(git -C "$APP" rev-parse HEAD)" = "$VSCODE_SHA"
+        env: { APP: '${{ matrix.app }}' }
       - name: Apply the patch
-        run: git -C app apply --whitespace=nowarn "$PWD/mod/workspace-folder-colors/patch.diff"
+        run: git -C "$APP" apply --whitespace=nowarn "$PWD/mod/workspace-folder-colors/patch.diff"
+        env: { APP: '${{ matrix.app }}' }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '24.22.3' }
       - name: Tools the native modules need
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libxkbfile-dev libkrb5-dev libgbm1 xvfb
       - name: Install, as VS Code's own build does
-        working-directory: app
+        working-directory: ${{ matrix.app }}
         env:
           GITHUB_TOKEN: ${{ github.token }} # only to download Electron and ripgrep without a rate limit
         run: |
@@ -55,7 +59,7 @@ jobs:
       # On Linux the mod's own checks run first, against the same source, in Chrome.
       - name: The mod's own checks
         if: runner.os == 'Linux'
-        working-directory: app
+        working-directory: ${{ matrix.app }}
         run: |
           node build/next/build-fast.ts
           export CHROME=/usr/bin/google-chrome MODJOLT_CHECKS="$GITHUB_WORKSPACE/mod/workspace-folder-colors/checks"
@@ -68,10 +72,14 @@ jobs:
           test -f "$d/signtool.exe"
           cygpath -w "$d" >> "$GITHUB_PATH"
       - name: Build the app
-        working-directory: app
+        working-directory: ${{ matrix.app }}
         env:
           GITHUB_TOKEN: ${{ github.token }} # the build downloads built-in extensions from GitHub
         run: pnpm run gulp vscode-${{ matrix.platform }}-${{ matrix.arch }}-min
+      - name: The build next to this repository (Windows, built in a short folder)
+        if: runner.os == 'Windows'
+        run: mv "$(dirname "$APP")/${{ matrix.out }}" .
+        env: { APP: '${{ matrix.app }}' }
       - name: Pack
         run: |
           mkdir dist
