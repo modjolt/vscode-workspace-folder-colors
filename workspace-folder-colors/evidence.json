@@ -1,0 +1,16 @@
+{
+  "note": "Selected by the author for this page. A selection is not an approval: publishing needs the person's own approval of the exact plan, in their own terminal.",
+  "approved": [
+    {
+      "file": "evidence/workspace-folder-colors.png",
+      "alt": "VS Code with a workspace of two folders: in the Explorer, api and its files are tinted blue and web and its files green, each folder row with an edge in its colour; the server.ts tab is tinted blue an",
+      "approved": true,
+      "size": 86788,
+      "sha256": "4a4b4b9d9f55364c77dd0f794849f8df976febbae4c15c24af2abf4a8347379a",
+      "record": {
+        "content": "b3d7ca82c627eec1e7d95879ff122bc8ab869608379755624eaa57ec4e6a69c0",
+        "date": "2026-12-19"
+      }
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+diff --git a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
+index 3b171f3cfccec79d1d65646c0d5132f8f62795aa..6d5956c2e83b67eb8c15a10ecd5960be0fac8570 100644
+--- a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
++++ b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
+@@ -43,6 +43,7 @@ import { assertReturnsAllDefined, assertReturnsDefined } from '../../../../base/
+ import { IEditorService } from '../../../services/editor/common/editorService.js';
+ import { basenameOrAuthority } from '../../../../base/common/resources.js';
+ import { RunOnceScheduler } from '../../../../base/common/async.js';
++import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+ import { IPathService } from '../../../services/path/common/pathService.js';
+ import { IPath, win32, posix } from '../../../../base/common/path.js';
+ import { coalesce, insert } from '../../../../base/common/arrays.js';
+@@ -1980,6 +1981,14 @@ export class MultiEditorTabsControl extends EditorTabsControl {
+ 		} else {
+ 			tabContainer.removeAttribute('data-resource-name');
+ 		}
++
++		// The workspace folder of the file, for workbench.workspaceFolderColors
++		const folder = resource ? this.instantiationService.invokeFunction(accessor => accessor.get(IWorkspaceContextService)).getWorkspaceFolder(resource) : null;
++		if (folder) {
++			tabContainer.setAttribute('data-workspace-folder', folder.name);
++		} else {
++			tabContainer.removeAttribute('data-workspace-folder');
++		}
+ 	}
+ 
+ 	private redrawTabSelectedActiveAndDirty(isGroupActive: boolean, editor: EditorInput, tabContainer: HTMLElement, tabActionBar: ActionBar): void {
+diff --git a/src/vs/workbench/contrib/files/browser/files.contribution.ts b/src/vs/workbench/contrib/files/browser/files.contribution.ts
+index 6a08963973cd715a9cfd90f1863594f9b91c3a14..b918ef14002620bd030292c65e8fb78b37a9e90d 100644
+--- a/src/vs/workbench/contrib/files/browser/files.contribution.ts
++++ b/src/vs/workbench/contrib/files/browser/files.contribution.ts
+@@ -27,6 +27,7 @@ import { ExplorerService, UNDO_REDO_SOURCE } from './explorerService.js';
+ import { GUESSABLE_ENCODINGS, SUPPORTED_ENCODINGS } from '../../../services/textfile/common/encoding.js';
+ import { Schemas } from '../../../../base/common/network.js';
+ import { WorkspaceWatcher } from './workspaceWatcher.js';
++import { WorkspaceFolderColors } from './workspaceFolderColors.js';
+ import { editorConfigurationBaseNode } from '../../../../editor/common/config/editorConfigurationSchema.js';
+ import { DirtyFilesIndicator } from '../common/dirtyFilesIndicator.js';
+ import { UndoCommand, RedoCommand } from '../../../../editor/browser/editorExtensions.js';
+@@ -110,6 +111,9 @@ registerWorkbenchContribution2(ExplorerViewletViewsContribution.ID, ExplorerView
+ // Register Text File Editor Tracker
+ registerWorkbenchContribution2(TextFileEditorTracker.ID, TextFileEditorTracker, WorkbenchPhase.BlockStartup);
+ 
++// Colours per workspace folder
++registerWorkbenchContribution2(WorkspaceFolderColors.ID, WorkspaceFolderColors, WorkbenchPhase.BlockRestore);
++
+ // Untitled document telemetry: created eagerly so that it sees the untitled documents restored on startup
+ registerSingleton(IUntitledDocumentTelemetryService, UntitledDocumentTelemetry, InstantiationType.Eager);
+ class UntitledDocumentTelemetryContribution implements IWorkbenchContribution {
+diff --git a/src/vs/workbench/contrib/files/browser/views/explorerViewer.ts b/src/vs/workbench/contrib/files/browser/views/explorerViewer.ts
+index 10e3b1ba94a816fadf8d35008708571accc01da6..7afd65a6eae5de97951c5d342b4e8fb3b8ae86d6 100644
+--- a/src/vs/workbench/contrib/files/browser/views/explorerViewer.ts
++++ b/src/vs/workbench/contrib/files/browser/views/explorerViewer.ts
+@@ -71,6 +71,7 @@ import { IContextKey, IContextKeyService } from '../../../../../platform/context
+ import { CountBadge } from '../../../../../base/browser/ui/countBadge/countBadge.js';
+ import { listFilterMatchHighlight, listFilterMatchHighlightBorder } from '../../../../../platform/theme/common/colorRegistry.js';
+ import { asCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
++import { WORKSPACE_FOLDER_ATTRIBUTE } from '../workspaceFolderColors.js';
+ 
+ export class ExplorerDelegate implements IListVirtualDelegate<ExplorerItem> {
+ 
+@@ -899,6 +900,7 @@ export class FilesRenderer implements ICompressibleTreeRenderer<ExplorerItem, Fu
+ 	renderElement(node: ITreeNode<ExplorerItem, FuzzyScore>, index: number, templateData: IFileTemplateData): void {
+ 		const stat = node.element;
+ 		templateData.currentContext = stat;
++		this.renderWorkspaceFolder(stat, templateData);
+ 
+ 		const editableData = this.explorerService.getEditableData(stat);
+ 
+@@ -918,9 +920,21 @@ export class FilesRenderer implements ICompressibleTreeRenderer<ExplorerItem, Fu
+ 		}
+ 	}
+ 
++	// The whole row carries the name of its workspace folder, for workbench.workspaceFolderColors
++	private renderWorkspaceFolder(stat: ExplorerItem, templateData: IFileTemplateData): void {
++		const row = templateData.container.parentElement;
++		const folder = this.contextService.getWorkspaceFolder(stat.resource);
++		if (folder) {
++			row?.setAttribute(WORKSPACE_FOLDER_ATTRIBUTE, folder.name);
++		} else {
++			row?.removeAttribute(WORKSPACE_FOLDER_ATTRIBUTE);
++		}
++	}
++
+ 	renderCompressedElements(node: ITreeNode<ICompressedTreeNode<ExplorerItem>, FuzzyScore>, index: number, templateData: IFileTemplateData): void {
+ 		const stat = node.element.elements[node.element.elements.length - 1];
+ 		templateData.currentContext = stat;
++		this.renderWorkspaceFolder(stat, templateData);
+ 
+ 		const editable = node.element.elements.filter(e => this.explorerService.isEditable(e));
+ 		const editableData = editable.length === 0 ? undefined : this.explorerService.getEditableData(editable[0]);
+diff --git a/src/vs/workbench/contrib/files/browser/workspaceFolderColors.ts b/src/vs/workbench/contrib/files/browser/workspaceFolderColors.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e644570175451960ff22c233adf3ecad8dd89121
+--- /dev/null
++++ b/src/vs/workbench/contrib/files/browser/workspaceFolderColors.ts
+@@ -0,0 +1,78 @@
++/*---------------------------------------------------------------------------------------------
++ *  Copyright (c) Microsoft Corporation. All rights reserved.
++ *  Licensed under the MIT License. See License.txt in the project root for license information.
++ *--------------------------------------------------------------------------------------------*/
++
++import { createStyleSheet } from '../../../../base/browser/domStylesheets.js';
++import { Disposable } from '../../../../base/common/lifecycle.js';
++import { localize } from '../../../../nls.js';
++import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
++import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
++import { Registry } from '../../../../platform/registry/common/platform.js';
++import { workbenchConfigurationNodeBase } from '../../../common/configuration.js';
++import { IWorkbenchContribution } from '../../../common/contributions.js';
++
++export const WORKSPACE_FOLDER_COLORS_SETTING = 'workbench.workspaceFolderColors';
++
++/** The attribute that rows in the Explorer and editor tabs carry: the name of the workspace folder they belong to. */
++export const WORKSPACE_FOLDER_ATTRIBUTE = 'data-workspace-folder';
++
++Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
++	...workbenchConfigurationNodeBase,
++	properties: {
++		[WORKSPACE_FOLDER_COLORS_SETTING]: {
++			type: 'object',
++			additionalProperties: { type: 'string', format: 'color-hex' },
++			default: {},
++			scope: ConfigurationScope.WINDOW,
++			markdownDescription: localize('workspaceFolderColors', "A colour for each folder of the workspace, by its name: `{ \"api\": \"#3b82f6\", \"web\": \"#22c55e\" }`. The folder and its files are tinted with it in the Explorer, and so are the editor tabs of its files. Colours are hex values such as `#3b82f6`."),
++		}
++	}
++});
++
++const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
++
++/** Turns the setting into style rules; names and colours that are not valid are left out. */
++export function workspaceFolderColorRules(value: unknown): string {
++	if (!value || typeof value !== 'object' || Array.isArray(value)) {
++		return '';
++	}
++	const rules: string[] = [];
++	for (const [name, color] of Object.entries(value)) {
++		if (!name || typeof color !== 'string' || !HEX.test(color)) {
++			continue;
++		}
++		const folder = `[${WORKSPACE_FOLDER_ATTRIBUTE}="${CSS.escape(name)}"]`;
++		const tint = (percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
++		rules.push(
++			`.explorer-folders-view .monaco-tl-row${folder} { background-image: linear-gradient(${tint(16)}, ${tint(16)}); }`,
++			`.explorer-folders-view .monaco-list-row[aria-level="1"] .monaco-tl-row${folder} { box-shadow: inset 3px 0 0 ${color}; }`,
++			`.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab${folder} { background-image: linear-gradient(to top, ${color} 2px, ${tint(22)} 2px); }`,
++			// the active tab is drawn by its fill, joined to the editor below: tint the fill and give its top edge the colour
++			`.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab${folder} > .tab-fill { background-image: linear-gradient(${tint(22)}, ${tint(22)}); }`,
++			`.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active${folder} > .tab-border-top-container { background-color: ${color} !important; }`,
++		);
++	}
++	return rules.join('\n');
++}
++
++export class WorkspaceFolderColors extends Disposable implements IWorkbenchContribution {
++
++	static readonly ID = 'workbench.contrib.workspaceFolderColors';
++
++	private readonly styleElement = createStyleSheet(undefined, undefined, this._store);
++
++	constructor(@IConfigurationService private readonly configurationService: IConfigurationService) {
++		super();
++		this.update();
++		this._register(this.configurationService.onDidChangeConfiguration(e => {
++			if (e.affectsConfiguration(WORKSPACE_FOLDER_COLORS_SETTING)) {
++				this.update();
++			}
++		}));
++	}
++
++	private update(): void {
++		this.styleElement.textContent = workspaceFolderColorRules(this.configurationService.getValue(WORKSPACE_FOLDER_COLORS_SETTING));
++	}
++}
